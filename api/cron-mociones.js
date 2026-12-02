@@ -51,14 +51,13 @@ export default async function handler(req, res) {
     };
     // No guardar datos que vengan malos desde la API de la Cámara: así el
     // Gist conserva la última versión buena y la página no se desconfigura.
-    // Si la mayoría de las consultas al Senado falló, el problema es el Senado
-    // (no la Cámara): se informa así y no se guarda nada.
+    // Si la mayoría de las consultas de autores falló, se informa y no se guarda nada.
     const fallidos = resultado.boletinesFallidos || 0;
     if (resultado.totalMocionesRevisadas && fallidos / resultado.totalMocionesRevisadas > 0.5) {
       return res.status(200).json({
         ok: false,
         guardado: false,
-        error: "El Senado no respondió a las consultas de autores; no se actualizó el Gist",
+        error: "Fallaron las consultas de autores (Cámara y Senado); no se actualizó el Gist",
         boletinesFallidos: fallidos,
         totalMocionesRevisadas: resultado.totalMocionesRevisadas,
         primerErrorSenado: resultado.primerErrorSenado,
