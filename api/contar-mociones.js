@@ -13,11 +13,13 @@
 //    anterior. (A la Cámara solo se le pide, si responde, el Id de cada
 //    diputado, para conservar el campo "id"; si falla, el ranking sigue igual.)
 // 2. La lista de mociones del año sale de la Cámara (retornarMocionesXAnno).
-// 3. Los AUTORES de cada moción salen de la API pública de tramitación del
-//    SENADO (tramitacion.senado.cl/wspublico), que cubre todos los proyectos
-//    del Congreso. Desde el 14-nov-2026 la Cámara (retornarProyectoLey)
-//    atribuye las mociones a diputados del período anterior; el Senado trae
-//    los autores correctos.
+// 3. Los AUTORES de cada moción salen de la Cámara (retornarProyectoLey).
+//    Entre el 14-nov y fines de nov. de 2026 la Cámara los trajo errados y se
+//    usó el Senado; el 2-dic-2026 se verificó que la Cámara ya coincide con el
+//    Senado, y el Senado empezó a responder HTTP 403 (limitador de consultas)
+//    al servidor. Por eso: Cámara primero, Senado solo si la Cámara no trae
+//    autores. Si la Cámara volviera a fallar, la validación de _gist.js impide
+//    guardar datos malos.
 // 4. Cada autor ("Apellido1 Apellido2, Nombre") se cruza contra la nómina.
 //    Los senadores que firman alguna moción quedan fuera porque no están en
 //    la nómina de diputados.
@@ -147,6 +149,34 @@ async function idsDeLaCamara(cruzar) {
   }
 }
 
+// Autores desde la Cámara (retornarProyectoLey). Devuelve "Apellidos, Nombre",
+// el mismo formato que usa el Senado, para que el cruce funcione igual.
+async function autoresCamara(boletin) {
+  const xml = await fetchXML(`${BASE}/retornarProyectoLey?prmNumeroBoletin=${boletin}`);
+  return extraerTags(xml, "Diputado").map((d) => {
+    const ap = [extraerTag(d, "ApellidoPaterno"), extraerTag(d, "ApellidoMaterno")].join(" ");
+    return `${ap}, ${extraerTag(d, "Nombre")}`;
+  });
+}
+
+async function autoresSenado(boletin) {
+  const numero = boletin.split("-")[0];
+  const xml = await fetchXML(`${SENADO}?boletin=${numero}`, 1);
+  return extraerTags(xml, "PARLAMENTARIO").map((a) => a.trim());
+}
+
+// Primero la Cámara; el Senado solo si la Cámara no trae autores.
+async function autoresDeBoletin(boletin) {
+  let autores = [];
+  try {
+    autores = await autoresCamara(boletin);
+  } catch (e) {
+    // seguimos con el Senado
+  }
+  if (autores.length) return autores;
+  return autoresSenado(boletin);
+}
+
 export default async function handler(req, res) {
   const anno = parseInt(req.query.anno, 10) || new Date().getFullYear();
 
@@ -186,9 +216,7 @@ export default async function handler(req, res) {
       await Promise.all(
         tanda.map(async (boletin) => {
           try {
-            const numero = boletin.split("-")[0];
-            const xml = await fetchXML(`${SENADO}?boletin=${numero}`);
-            const autores = extraerTags(xml, "PARLAMENTARIO").map((a) => a.trim());
+            const autores = await autoresDeBoletin(boletin);
             if (!autores.length) sinAutores++;
             // Un diputado cuenta una sola vez por moción
             const vistos = new Set();
@@ -231,7 +259,7 @@ export default async function handler(req, res) {
       actualizado: new Date().toISOString(),
       anno,
       totalMocionesRevisadas: boletines.length,
-      fuenteAutores: "Senado (tramitacion.senado.cl)",
+      fuenteAutores: "Cámara (retornarProyectoLey); Senado solo como respaldo",
       boletinesFallidos: fallidos || undefined,
       boletinesSinAutores: sinAutores || undefined,
       primerErrorSenado: primerError || undefined,
