@@ -72,11 +72,20 @@ function extraerTag(xml, tag) {
   return m ? m[1].trim() : "";
 }
 
+// Algunos servidores (p. ej. el del Senado) rechazan peticiones sin un
+// User-Agent de navegador; por eso se envía uno explícito.
+const HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  Accept: "text/xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "es-CL,es;q=0.9",
+};
+
 async function fetchXML(url, intentos = 2) {
   let ultimoError;
   for (let i = 0; i < intentos; i++) {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: HEADERS });
       if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
       return await res.text();
     } catch (e) {
@@ -170,6 +179,7 @@ export default async function handler(req, res) {
     const conteo = new Array(nomina.length).fill(0);
     let fallidos = 0;
     let sinAutores = 0;
+    let primerError = null;
     const TANDA = 8;
     for (let i = 0; i < boletines.length; i += TANDA) {
       const tanda = boletines.slice(i, i + TANDA);
@@ -191,6 +201,7 @@ export default async function handler(req, res) {
             });
           } catch (e) {
             fallidos++;
+            if (!primerError) primerError = e.message;
             console.error(`Error en boletín ${boletin}:`, e.message);
           }
         })
@@ -223,6 +234,7 @@ export default async function handler(req, res) {
       fuenteAutores: "Senado (tramitacion.senado.cl)",
       boletinesFallidos: fallidos || undefined,
       boletinesSinAutores: sinAutores || undefined,
+      primerErrorSenado: primerError || undefined,
       ranking,
       rankingGeneral,
     });
